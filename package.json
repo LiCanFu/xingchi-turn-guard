@@ -1,7 +1,7 @@
 {
   "name": "xingchi-turn-guard",
-  "version": "1.0.0",
-  "description": "Magpie gateway middleware for Xingchi & turn-limited relays: automatically compacts or hands off session context before reaching the 100-turn limit without interrupting ongoing tasks.",
+  "version": "1.1.0",
+  "description": "Magpie gateway middleware for turn-limited relays and OpenMinds Responses requests. Compacts conversation history by turn count or estimated token usage.",
   "type": "module",
   "files": [
     "turn-guard.middleware.js",

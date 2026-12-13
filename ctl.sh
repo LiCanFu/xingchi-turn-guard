@@ -170,11 +170,13 @@ print(f"当前配置: {json.dumps(opts, ensure_ascii=False)}")
 PY
     ;;
   pack)
-    out_zip="${2:-$(dirname "$PLUGIN_DIR")/${PLUGIN_NAME}-v1.0.0.zip}"
-    python3 - "$PLUGIN_DIR" "$PLUGIN_NAME" "$out_zip" <<'PY'
-import os, sys, zipfile
+    python3 - "$PLUGIN_DIR" "$PLUGIN_NAME" "${2:-}" <<'PY'
+import json, os, sys, zipfile
 
-plugin_dir, plugin_name, out_zip = sys.argv[1], sys.argv[2], os.path.abspath(sys.argv[3])
+plugin_dir, plugin_name, output = sys.argv[1:4]
+with open(os.path.join(plugin_dir, "package.json"), encoding="utf-8") as manifest:
+    version = json.load(manifest)["version"]
+out_zip = os.path.abspath(output or os.path.join(os.path.dirname(plugin_dir), f"{plugin_name}-v{version}.zip"))
 SKIP_NAMES = {".DS_Store", "Thumbs.db", ".git", "node_modules", "dist", "__pycache__"}
 SKIP_EXTS = {".zip", ".tgz", ".log"}
 

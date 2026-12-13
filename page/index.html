@@ -90,17 +90,23 @@
     </section>
 
     <section class="card">
-      <h2>生效供应商范围</h2>
-      <p class="hint">仅当请求实际路由到下列供应商或域名时才触发轮数守护，其他供应商 100% 原样直通。</p>
+      <div class="card-head">
+        <h2>生效供应商范围</h2>
+        <span id="autosave-badge" class="autosave-badge">更改自动保存</span>
+      </div>
+      <p class="hint">点击下方供应商标签即可自动保存并生效。满足「供应商 ID」或「域名关键字」任一项即触发守护，其他供应商 100% 原样直通。</p>
+      <p class="hint">选中 OpenMinds（ID 为 <code>openminds</code>）后，Codex 的 Responses 请求估算超过 26 万 token 时会提前压缩。即使未到轮数阈值，也可能只保留较少的完整轮次。</p>
       <div id="provider-chips" class="chips"></div>
       <div class="field-grid compact-top">
         <div class="field">
           <label for="providers-input">供应商 ID（逗号分隔，填 <code>*</code> 对全部生效）</label>
           <input type="text" id="providers-input" value="xingchiapi" placeholder="xingchiapi">
+          <p class="hint">已勾选或填写供应商 ID 时即可直接生效，无需重复填写对应域名。</p>
         </div>
         <div class="field">
-          <label for="hosts-input">自动匹配域名关键字（逗号分隔）</label>
-          <input type="text" id="hosts-input" value="xingchiapi.com" placeholder="xingchiapi.com">
+          <label for="hosts-input">自动匹配域名关键字（选填，逗号分隔，可留空）</label>
+          <input type="text" id="hosts-input" value="xingchiapi.com" placeholder="可留空；例如 xingchiapi.com">
+          <p class="hint">仅用于按域名兜底匹配（如改名或同域多配置）。受 Magpie 沙箱隔离限制，插件页仅可读取供应商 ID 与名称、无法读取上游地址，因此不填域名也不会影响已选供应商 ID 生效。</p>
         </div>
       </div>
     </section>

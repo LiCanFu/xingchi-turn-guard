@@ -80,6 +80,43 @@ body {
   font-size: 14px;
   font-weight: 600;
 }
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.card-head h2 {
+  margin: 0;
+}
+.autosave-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: rgba(128, 128, 128, 0.14);
+  color: inherit;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+.autosave-badge.is-saving {
+  background: rgba(56, 189, 248, 0.16);
+  color: #0284c7;
+  opacity: 1;
+}
+.autosave-badge.is-saved {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+  opacity: 1;
+}
+.autosave-badge.is-error {
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+  opacity: 1;
+}
 .mode-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -220,6 +257,12 @@ input[type="text"] {
 .toast {
   font-size: 12.5px;
   color: #10b981;
+}
+.toast.toast-pending {
+  color: #0284c7;
+}
+.toast.toast-error {
+  color: #ef4444;
 }
 .uninstall-note {
   font-size: 11.5px;

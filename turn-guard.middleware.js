@@ -48,10 +48,81 @@ const RESPONSES_OUTPUT_TYPES = new Set([
   "computer_call_output",
 ])
 
+const OPENMINDS_TOKEN_BUDGET = 260000
+const OPENMINDS_FOLD_STEP = 50000
+
+function estimateTokens(value) {
+  if (typeof value === "string") {
+    if (value.startsWith("data:image/")) return 2048
+    const step = Math.max(1, Math.ceil(value.length / 128))
+    let nonAscii = 0
+    for (let pos = 0; pos < value.length; pos += step) {
+      if (value.charCodeAt(pos) > 127) nonAscii++
+    }
+    return Math.ceil((value.length + 2 * Math.min(value.length, nonAscii * step)) / 3)
+  }
+  if (!value || typeof value !== "object") return 1
+  let tokens = 2
+  if (Array.isArray(value)) {
+    for (const item of value) tokens += estimateTokens(item)
+  } else {
+    for (const key of Object.keys(value)) {
+      tokens += 3 + Math.ceil(key.length / 3) + estimateTokens(value[key])
+    }
+  }
+  return tokens
+}
+
+function openMindsCut(body, turns, turnCut, protectedItems, opts) {
+  const { input, ...settings } = body
+  let remaining = estimateTokens(settings)
+  const firstModel = turns[0].modelStart
+  for (let index = 0; index < firstModel; index++) remaining += estimateTokens(input[index])
+  for (const index of protectedItems) remaining += estimateTokens(input[index])
+  let start = turnCut ? turns[turnCut - 1].afterToolsEnd + 1 : firstModel
+  const costs = []
+  for (let index = turnCut; index < turns.length; index++) {
+    let cost = 0
+    for (; start <= turns[index].afterToolsEnd; start++) {
+      if (!protectedItems.has(start)) cost += estimateTokens(input[start])
+    }
+    remaining += cost
+    costs.push(cost)
+  }
+  for (; start < input.length; start++) {
+    if (!protectedItems.has(start)) remaining += estimateTokens(input[start])
+  }
+  if (turnCut) remaining += opts.maxDigestChars
+  if (remaining <= OPENMINDS_TOKEN_BUDGET) return turnCut
+  let extra = 0
+  const initial = remaining
+  if (!turnCut) remaining += opts.maxDigestChars
+  while (remaining > OPENMINDS_TOKEN_BUDGET && extra < costs.length - 1) {
+    const target = remaining - OPENMINDS_FOLD_STEP
+    while (remaining > target && extra < costs.length - 1) {
+      remaining -= costs[extra++]
+    }
+  }
+  if (remaining > OPENMINDS_TOKEN_BUDGET && opts.logCompactions && typeof console !== "undefined") {
+    console.log(`[xingchi-turn-guard] openminds: ~${Math.min(initial, remaining)} tokens after budget check, latest turn and instructions preserved`)
+  }
+  return remaining < initial ? turnCut + extra : turnCut
+}
+
 function clampInt(val, fallback, min, max) {
   const n = typeof val === "number" ? Math.trunc(val) : parseInt(String(val ?? ""), 10)
   if (!Number.isFinite(n)) return fallback
   return Math.max(min, Math.min(max, n))
+}
+
+function normalizeHostPattern(raw) {
+  if (typeof raw !== "string") return ""
+  let s = raw.trim().toLowerCase()
+  if (!s) return ""
+  s = s.replace(/^https?:\/\//, "")
+  s = s.replace(/[/?#].*$/, "")
+  s = s.replace(/^\*\./, "")
+  return s.trim()
 }
 
 function resolveOptions(raw) {
@@ -66,7 +137,7 @@ function resolveOptions(raw) {
     ? src.providers.filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim().toLowerCase())
     : DEFAULT_OPTIONS.providers
   const hostPatterns = Array.isArray(src.hostPatterns)
-    ? src.hostPatterns.filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim().toLowerCase())
+    ? src.hostPatterns.map(normalizeHostPattern).filter(Boolean)
     : DEFAULT_OPTIONS.hostPatterns
   return {
     enabled,
@@ -86,13 +157,14 @@ function matchesProvider(ctx, opts) {
   const p = ctx && ctx.provider
   if (!p || typeof p !== "object") return false
   if (opts.providers.includes("*")) return true
-  const pid = typeof p.id === "string" ? p.id.toLowerCase() : ""
+  const pid = typeof p.id === "string" ? p.id.trim().toLowerCase() : ""
   if (pid && opts.providers.includes(pid)) return true
-  const origin = typeof p.origin === "string" ? p.origin.toLowerCase() : ""
-  if (origin) {
+  const origin = typeof p.origin === "string" ? p.origin.trim().toLowerCase() : ""
+  if (origin && opts.hostPatterns.length > 0) {
+    const originHost = normalizeHostPattern(origin)
     for (let i = 0; i < opts.hostPatterns.length; i++) {
       const pat = opts.hostPatterns[i]
-      if (pat && origin.indexOf(pat) >= 0) return true
+      if (pat && (origin.indexOf(pat) >= 0 || (originHost && originHost.indexOf(pat) >= 0))) return true
     }
   }
   if (opts.providers.includes("xingchiapi") && p.name === "星驰") return true
@@ -201,7 +273,8 @@ function summarizeToolOutput(rawOutput) {
   const exitTag = exitMatch ? `exit=${exitMatch[1]}` : ""
   const outIdx = text.indexOf("Output:\n")
   const body = outIdx >= 0 ? text.slice(outIdx + 8) : text
-  const snippet = cleanInlineText(body.replace(/\s+/g, " "), 160)
+  const sample = body.length > 4096 ? body.slice(0, 2048) + " ...[略]... " + body.slice(-2048) : body
+  const snippet = cleanInlineText(sample.replace(/\s+/g, " "), 160)
   if (exitTag && snippet) return `${exitTag} | ${snippet}`
   return exitTag || snippet
 }
@@ -314,7 +387,7 @@ function buildResponsesDigest(foldedItems, meta, opts) {
   sections.push(
     `<${tag} epoch="${meta.epoch}" folded_turns="1..${meta.cutTurns}">\n` +
     `Another language model started to solve this problem and completed the first ${meta.cutTurns} model turns. ` +
-    `To stay safely under the upstream provider's 100-turn limit without interrupting your work, those earlier turns were folded into this structured handoff summary, while all subsequent recent turns and workspace files remain intact below.\n` +
+    `To stay within upstream limits, earlier turns were folded into this structured handoff summary. Recent turns follow below.\n` +
     `【${title}】`
   )
 
@@ -393,11 +466,27 @@ function compactResponsesBody(body, opts, ctx) {
   }
 
   const totalTurns = turns.length
-  if (totalTurns <= opts.maxTurns || firstModelIdx < 0) return undefined
+  const isOpenMinds = String(ctx.provider.id || "").trim().toLowerCase() === "openminds"
+  if (firstModelIdx < 0 || (!isOpenMinds && totalTurns <= opts.maxTurns)) return undefined
 
   const stride = Math.max(5, opts.maxTurns - opts.keepRecentTurns)
-  const epoch = Math.ceil((totalTurns - opts.maxTurns) / stride)
-  const cutTurns = Math.max(1, Math.min(totalTurns - 1, epoch * stride))
+  const epoch = Math.max(0, Math.ceil((totalTurns - opts.maxTurns) / stride))
+  const turnCut = Math.min(totalTurns - 1, epoch * stride)
+  const protectedItems = new Set()
+  let cutTurns = turnCut
+  if (isOpenMinds) {
+    let latestUser = -1
+    for (let index = firstModelIdx; index < input.length; index++) {
+      const role = input[index] && input[index].role
+      if (role === "system" || role === "developer") protectedItems.add(index)
+      if (role === "user") latestUser = index
+    }
+    if (latestUser >= 0) protectedItems.add(latestUser)
+    cutTurns = openMindsCut(body, turns, turnCut, protectedItems, opts)
+  }
+  if (!cutTurns) return undefined
+  const tokenLimited = cutTurns > turnCut
+  const segment = tokenLimited ? `tokens-${cutTurns}` : epoch
   const rawCutIdx = turns[cutTurns - 1].afterToolsEnd + 1
 
   // Ensure no tool output in keptTail references a folded tool call.
@@ -409,8 +498,12 @@ function compactResponsesBody(body, opts, ctx) {
     }
   }
 
-  const foldedItems = input.slice(firstModelIdx, rawCutIdx)
+  const foldedItems = []
   const keptTail = []
+  for (let index = firstModelIdx; index < rawCutIdx; index++) {
+    if (protectedItems.has(index)) keptTail.push(input[index])
+    else foldedItems.push(input[index])
+  }
   for (let k = rawCutIdx; k < input.length; k++) {
     const it = input[k]
     if (isResponsesOutputItem(it) && typeof it.call_id === "string" && foldedCallIds.has(it.call_id)) {
@@ -421,7 +514,7 @@ function compactResponsesBody(body, opts, ctx) {
   }
 
   const keptTurns = totalTurns - cutTurns
-  const digestText = buildResponsesDigest(foldedItems, { epoch, cutTurns, keptTurns, totalTurns }, opts)
+  const digestText = buildResponsesDigest(foldedItems, { epoch: segment, cutTurns, keptTurns, totalTurns }, opts)
   const digestItem = {
     type: "message",
     role: "user",
@@ -432,13 +525,13 @@ function compactResponsesBody(body, opts, ctx) {
   const nextBody = { ...body, input: prefix.concat([digestItem], keptTail) }
 
   if (opts.rotateCacheKey && typeof nextBody.prompt_cache_key === "string" && nextBody.prompt_cache_key) {
-    nextBody.prompt_cache_key = `${nextBody.prompt_cache_key}-ep${epoch}`
+    nextBody.prompt_cache_key = `${nextBody.prompt_cache_key}-ep${segment}`
   }
 
   if (opts.logCompactions && typeof console !== "undefined" && typeof console.log === "function") {
     const prov = ctx && ctx.provider && ctx.provider.id ? ctx.provider.id : "upstream"
     const mdl = body.model || (ctx && ctx.model) || ""
-    console.log(`[xingchi-turn-guard] ${ opts.mode }: ${ prov } (${ mdl }) ${ totalTurns } -> ${ keptTurns } turns (epoch ${ epoch }, folded 1..${ cutTurns })`)
+    console.log(`[xingchi-turn-guard] ${ opts.mode }: ${ prov } (${ mdl }) ${ totalTurns } -> ${ keptTurns } turns (epoch ${ segment }, folded 1..${ cutTurns })`)
   }
 
   return nextBody

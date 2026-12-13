@@ -1,6 +1,12 @@
 # 百轮守护 (`xingchi-turn-guard`)
 
-专为 **星驰 (`api.xingchiapi.com` / `xingchiapi`)** 等存在单会话 **100 轮模型回复限制** 的中转站设计的低侵入 **Magpie 网关中间件插件**（兼容 OpenAI Responses、Chat Completions 与 Anthropic Messages 协议）。
+百轮守护是 Magpie 网关插件，可按模型回复轮数压缩历史，兼容 OpenAI Responses、Chat Completions 与 Anthropic Messages。对 OpenMinds 的 Responses 请求，插件还会根据估算的 token 数提前压缩。
+
+## v1.1.0 更新
+
+- 点选供应商或切换策略后自动保存，连续操作会合并写入。看到「已自动保存」后，下一个请求就会使用新配置。
+- 按供应商 ID 匹配时可留空域名。插件会同步已知域名或名称、ID 中可识别的域名。Magpie 未提供的自定义上游地址仍需手动填写。
+- 选中 `openminds` 后，Responses 请求估算超过 26 万 token 即可触发提前压缩，无需等到 85 轮。
 
 > 离线图文版完整手册请直接用浏览器打开同目录下的 [`manual.html`](./manual.html)。
 
@@ -13,6 +19,12 @@
    - **轻量新会话交接 (`handoff`)**：快到上限时自动生成精简会话交接单、轮换 `prompt_cache_key` 会话缓存键，并仅携带最近 `12` 轮活跃工具链，等效无感开启新会话继续任务。
 4. **已卡死在 100 轮的旧会话可直接复活**：开启插件后，此前已经报 100 轮错误的会话直接点重试或发送“继续”即可自动折叠并恢复执行。
 
+## OpenMinds 的 32 万 token 上限
+
+在「生效供应商范围」中选中 `openminds` 即可，无需填写域名。对于携带 `input` 历史的 Responses 请求，插件会在轮数规则之外估算上下文大小。估算超过 26 万 token 时，插件按完整轮次折叠较早的历史，保留初始任务、系统与开发者指令、最新用户消息及最后一轮工具交互。保留轮数可能低于面板设置。日志中的 `epoch tokens-…` 表示触发了这项保护。
+
+估算会有误差。插件只处理经过网关的请求，不会修改本地会话或重试已失败的请求。若单次输入过大、缺少可折叠的历史或仍超限，可先尝试 `/compact`，必要时用 `/new` 新建会话并分批提供材料。
+
 ## 安装方式
 
 ### 方式一：从 GitHub 仓库直接安装（跨平台通用：macOS / Windows / Linux）
@@ -20,17 +32,24 @@
 ```bash
 magpie plugin add github:q80480305/xingchi-turn-guard
 ```
-也可以在 Magpie 桌面端 **设置 › 插件** 中填入 `github:q80480305/xingchi-turn-guard` 直接安装；后续执行 `magpie plugin update` 即可同步最新版本。
+也可以在 Magpie 桌面端 **扩展 › 插件** 中填入 `github:q80480305/xingchi-turn-guard` 直接安装。
 
 ### 方式二：从离线压缩包 / 本地目录安装
-解压后进入 `xingchi-turn-guard` 目录：
+从 [GitHub Releases](https://github.com/q80480305/xingchi-turn-guard/releases/latest) 下载离线包并解压，在包含 `xingchi-turn-guard` 文件夹的目录执行以下命令。
 ```bash
 # macOS / Linux 一键安装并热加载启用
-./ctl.sh install
+./xingchi-turn-guard/ctl.sh install
 
 # 或使用 Magpie 原生命令（macOS / Windows / Linux 通用）
 magpie plugin add ./xingchi-turn-guard
 ```
+
+## 如何更新
+
+- **从 GitHub 默认分支安装**时，Magpie 检测到新提交后会在「插件 › 已安装」显示更新。可在该页更新，或用 `magpie plugin update` 更新所有可更新的插件。此插件默认手动更新，按需在插件页面开启自动更新。
+- **从 ZIP 或本地目录安装**时，请下载新包并替换原目录中的插件文件。固定到特定提交的安装也不会跟随默认分支更新。
+
+详见 [Magpie 插件更新说明](https://usemagpie.ai/docs/zh/plugins)。
 
 ## 快速管理（图形界面 & 命令行双支持）
 

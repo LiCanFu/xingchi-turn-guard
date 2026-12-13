@@ -282,7 +282,7 @@
         <div class="badges">
           <span class="badge">Magpie 原生网关插件</span>
           <span class="badge badge-ok">零侵入 · 不断任务</span>
-          <span class="badge">v1.0.0 · MIT License</span>
+          <span class="badge">v1.1.0 · MIT License</span>
         </div>
         <h1>百轮守护（<code>xingchi-turn-guard</code>）使用与分发说明</h1>
         <p class="lead">
@@ -387,7 +387,7 @@ magpie plugin add ./xingchi-turn-guard</code></pre>
 
         <h3>图形界面管理（推荐日常使用）</h3>
         <ul>
-          <li><strong>参数与策略面板：</strong>打开 Magpie 主窗口，点击左侧导航栏中的 <strong>「百轮守护」</strong>，即可实时切换「启用守护」开关、选择压缩或交接模式、修改触发轮数与生效供应商。</li>
+          <li><strong>参数与策略面板：</strong>打开 Magpie 主窗口，点击左侧导航栏中的 <strong>「百轮守护」</strong>，点选供应商或修改策略与参数后会自动保存生效（无需担心忘记点保存）。</li>
           <li><strong>原生插件开关：</strong>打开 Magpie <strong>设置 › 插件 › 已安装</strong>，找到 <code>xingchi-turn-guard</code>，可直接拨动开关随时启用/停用，或点击移除按钮卸载。</li>
         </ul>
       </section>
@@ -437,12 +437,12 @@ magpie plugin add ./xingchi-turn-guard</code></pre>
             <tr>
               <td><code>maxTurns</code></td>
               <td><code>85</code></td>
-              <td>触发守护的模型连续回复轮数阈值（建议设为 <code>75–92</code>，在星驰 100 轮硬限制前留出安全余量）。</td>
+              <td>触发守护的模型连续回复轮数阈值。选中 <code>openminds</code> 后，Responses 请求估算超过 26 万 token 也会提前压缩。若单次输入过大或没有可折叠的历史，仍可能超限。</td>
             </tr>
             <tr>
               <td><code>keepRecentTurns</code></td>
               <td><code>30</code></td>
-              <td><code>checkpoint</code> 模式下每次触发折叠时至少原样保留的尾部最新轮数。</td>
+              <td><code>checkpoint</code> 模式下按轮数压缩时保留的最近完整轮数。OpenMinds 触发 token 保护时可能缩短至最近一轮。</td>
             </tr>
             <tr>
               <td><code>handoffKeepTurns</code></td>
@@ -452,12 +452,12 @@ magpie plugin add ./xingchi-turn-guard</code></pre>
             <tr>
               <td><code>providers</code></td>
               <td><code>["xingchiapi"]</code></td>
-              <td>匹配的 Magpie 供应商 ID 列表（支持路由组如 <code>group/*</code>、<code>auto/*</code> 最终分发到该供应商时自动命中）。</td>
+              <td>匹配的 Magpie 供应商 ID 列表（支持路由组如 <code>group/*</code>、<code>auto/*</code> 最终分发到该供应商时自动命中）；与 <code>hostPatterns</code> 满足任一项即生效。</td>
             </tr>
             <tr>
               <td><code>hostPatterns</code></td>
               <td><code>["xingchiapi.com"]</code></td>
-              <td>上游 Base URL 域名关键字匹配，即使自定义了供应商名称也能自动识别星驰地址。</td>
+              <td>可选兜底项，按上游 Base URL 域名关键字匹配（允许留空，已配供应商 ID 时不填域名也可生效；填写完整 URL 时会自动提取域名）。</td>
             </tr>
             <tr>
               <td><code>rotateCacheKey</code></td>
@@ -490,10 +490,10 @@ magpie plugin add ./xingchi-turn-guard</code></pre>
         </p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy="./ctl.sh pack">复制</button>
-          <pre><code># 在插件目录下执行，默认在上级目录生成干净的 xingchi-turn-guard-v1.0.0.zip
+          <pre><code># 在插件目录下执行，默认在上级目录生成 xingchi-turn-guard-v1.1.0.zip
 ./ctl.sh pack</code></pre>
         </div>
-        <p>把生成的 <code>xingchi-turn-guard-v1.0.0.zip</code> 发给朋友后，对方只需解压并执行 <code>./ctl.sh install</code>（Windows 用户执行 <code>magpie plugin add ./xingchi-turn-guard</code>）即可立即生效，解压包内的本文件 <code>manual.html</code> 双击即可离线阅读。</p>
+        <p>解压 <code>xingchi-turn-guard-v1.1.0.zip</code> 后，在解压出的文件夹所在目录执行 <code>magpie plugin add ./xingchi-turn-guard</code>。双击包内的 <code>manual.html</code> 即可离线阅读。以后更新时，请下载新包并替换原目录中的插件文件。</p>
 
         <h3>二、能否上传到 GitHub 仓库？</h3>
         <div class="callout callout-ok">
@@ -515,7 +515,7 @@ git push -u origin main</code></pre>
         <p>推送完成后：</p>
         <ul>
           <li>别人安装只需一行命令：<code>magpie plugin add github:q80480305/xingchi-turn-guard</code>（或在 Magpie 图形界面插件栏填入 <code>github:q80480305/xingchi-turn-guard</code>）。</li>
-          <li>后续你在 GitHub 更新代码后，已安装用户运行 <code>magpie plugin update</code> 即可同步最新版本。</li>
+          <li>通过 GitHub 默认分支安装后，Magpie 检测到新提交时会在「插件 › 已安装」显示更新。用户可以在插件页开启自动更新，或运行 <code>magpie plugin update</code> 更新所有可更新的插件。</li>
         </ul>
       </section>
 
