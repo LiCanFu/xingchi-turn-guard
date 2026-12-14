@@ -282,7 +282,7 @@
         <div class="badges">
           <span class="badge">Magpie 原生网关插件</span>
           <span class="badge badge-ok">零侵入 · 不断任务</span>
-          <span class="badge">v1.1.0 · MIT License</span>
+          <span class="badge">v1.2.0 · MIT License</span>
         </div>
         <h1>百轮守护（<code>xingchi-turn-guard</code>）使用与分发说明</h1>
         <p class="lead">
@@ -329,7 +329,7 @@
             <path d="M 640 130 L 686 98" stroke="#5b9bff" stroke-width="1.8" marker-end="url(#arrow)"/>
 
             <rect x="690" y="52" width="118" height="68" rx="10" fill="none" stroke="#5b9bff" stroke-width="1.8"/>
-            <text x="749" y="81" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">星驰上游节点</text>
+            <text x="749" y="81" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">上游供应商</text>
             <text x="749" y="102" text-anchor="middle" fill="#64748b" font-size="11.5">始终 &lt; 100 轮放行</text>
           </svg>
         </div>
@@ -387,7 +387,10 @@ magpie plugin add ./xingchi-turn-guard</code></pre>
 
         <h3>图形界面管理（推荐日常使用）</h3>
         <ul>
-          <li><strong>参数与策略面板：</strong>打开 Magpie 主窗口，点击左侧导航栏中的 <strong>「百轮守护」</strong>，点选供应商或修改策略与参数后会自动保存生效（无需担心忘记点保存）。</li>
+          <li>打开 Magpie 左侧的<strong>「百轮守护」</strong>。设置自动保存，两套策略共用总开关、缓存键和日志设置。</li>
+          <li>在任一策略下点选供应商。在另一套策略下点击同一供应商会自动移组，再点已选标签可取消选择。暂停策略会保留选择。</li>
+          <li><strong>按 token 压缩</strong> 适合 OpenMinds 等限制上下文大小的供应商，仅处理 Responses 请求，其他协议原样通过。</li>
+          <li><strong>按轮数压缩</strong> 适合星驰等限制模型回复轮数的供应商。可以调整触发轮数、处理模式和保留轮数。</li>
           <li><strong>原生插件开关：</strong>打开 Magpie <strong>设置 › 插件 › 已安装</strong>，找到 <code>xingchi-turn-guard</code>，可直接拨动开关随时启用/停用，或点击移除按钮卸载。</li>
         </ul>
       </section>
@@ -437,12 +440,37 @@ magpie plugin add ./xingchi-turn-guard</code></pre>
             <tr>
               <td><code>maxTurns</code></td>
               <td><code>85</code></td>
-              <td>触发守护的模型连续回复轮数阈值。选中 <code>openminds</code> 后，Responses 请求估算超过 26 万 token 也会提前压缩。若单次输入过大或没有可折叠的历史，仍可能超限。</td>
+              <td>按轮数压缩的触发阈值，仅作用于轮数策略组。</td>
+            </tr>
+            <tr>
+              <td><code>turnGuardEnabled</code></td>
+              <td><code>true</code></td>
+              <td>单独暂停或启用星驰等供应商的轮数守护，保留已选择的供应商。</td>
+            </tr>
+            <tr>
+              <td><code>openMindsEnabled</code></td>
+              <td><code>true</code></td>
+              <td>设为 <code>false</code> 可暂停整个 token 策略组，保留供应商选择。</td>
+            </tr>
+            <tr>
+              <td><code>tokenProviders</code></td>
+              <td><code>["openminds"]</code></td>
+              <td>匹配生效范围后，这些 ID 按 token 压缩，其余按轮数压缩。设为 <code>[]</code> 表示全部按轮数。</td>
+            </tr>
+            <tr>
+              <td><code>openMindsTokenBudget</code></td>
+              <td><code>260000</code></td>
+              <td>token 策略组的预估上下文触发阈值，面板可设为 10–30 万 token。单次输入过大或没有可折叠的历史时仍可能超限。</td>
+            </tr>
+            <tr>
+              <td><code>openMindsFoldStep</code></td>
+              <td><code>50000</code></td>
+              <td>每批折叠约 1–8 万 token。按完整轮次折叠，至少保留最后一轮。</td>
             </tr>
             <tr>
               <td><code>keepRecentTurns</code></td>
               <td><code>30</code></td>
-              <td><code>checkpoint</code> 模式下按轮数压缩时保留的最近完整轮数。OpenMinds 触发 token 保护时可能缩短至最近一轮。</td>
+              <td><code>checkpoint</code> 模式下按轮数压缩时保留的最近完整轮数。</td>
             </tr>
             <tr>
               <td><code>handoffKeepTurns</code></td>
@@ -490,10 +518,10 @@ magpie plugin add ./xingchi-turn-guard</code></pre>
         </p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy="./ctl.sh pack">复制</button>
-          <pre><code># 在插件目录下执行，默认在上级目录生成 xingchi-turn-guard-v1.1.0.zip
+          <pre><code># 在插件目录下执行，默认在上级目录生成 xingchi-turn-guard-v1.2.0.zip
 ./ctl.sh pack</code></pre>
         </div>
-        <p>解压 <code>xingchi-turn-guard-v1.1.0.zip</code> 后，在解压出的文件夹所在目录执行 <code>magpie plugin add ./xingchi-turn-guard</code>。双击包内的 <code>manual.html</code> 即可离线阅读。以后更新时，请下载新包并替换原目录中的插件文件。</p>
+        <p>解压 <code>xingchi-turn-guard-v1.2.0.zip</code> 后，在解压出的文件夹所在目录执行 <code>magpie plugin add ./xingchi-turn-guard</code>。双击包内的 <code>manual.html</code> 即可离线阅读。以后更新时，请下载新包并替换原目录中的插件文件。</p>
 
         <h3>二、能否上传到 GitHub 仓库？</h3>
         <div class="callout callout-ok">
@@ -522,13 +550,13 @@ git push -u origin main</code></pre>
       <section class="card" id="faq">
         <h2>8. 常见问题</h2>
         <h3>Q1：我在 Magpie 里用的是聚合路由组（如 <code>group/group</code> 或 <code>auto/gpt-6.2-sol</code>），插件还会生效吗？</h3>
-        <p>会生效。插件挂载在路由决策之后的 <code>onProvider</code> 钩子上，能直接拿到本次请求最终命中的真实供应商 ID 与目标域名：只要该次请求最终落到星驰节点就会自动守护，落到其他无 100 轮限制的供应商则完全不改写请求体。</p>
+        <p>会生效。Magpie 完成路由后，插件在 <code>onProvider</code> 阶段按最终供应商 ID 或目标域名匹配生效范围，并应用该供应商的压缩策略。未匹配的请求原样通过。</p>
 
         <h3>Q2：如果我还用了其他同样限制 100 轮或 80 轮的中转站，可以一起守护吗？</h3>
         <p>可以。打开 Magpie 左侧的「百轮守护」页面，把那个中转站的供应商 ID 勾选上（或在域名匹配框里填入它的 API 域名），再把触发阈值调到对应上限减去 10–15 轮即可。</p>
 
         <h3>Q3：插件会修改或删除 Codex 客户端里看到的历史聊天记录吗？</h3>
-        <p>不会。插件仅在请求发往星驰上游前的内存副本上折叠早期上下文，你本地 Codex 界面里的消息滚动记录、代码变更记录与会话文件均保持 100% 完整原样。</p>
+        <p>不会。插件仅在请求发往上游供应商前压缩内存副本中的早期上下文，保留 Codex 本地聊天记录、代码变更记录与会话文件。</p>
       </section>
 
       <footer>

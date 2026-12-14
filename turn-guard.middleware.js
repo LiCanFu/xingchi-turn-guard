@@ -9,6 +9,9 @@ const DEFAULT_OPTIONS = {
   maxTurns: 85,
   keepRecentTurns: 30,
   handoffKeepTurns: 12,
+  openMindsTokenBudget: 260000,
+  openMindsFoldStep: 50000,
+  tokenProviders: ["openminds"],
   providers: ["xingchiapi"],
   hostPatterns: ["xingchiapi.com"],
   rotateCacheKey: true,
@@ -48,9 +51,6 @@ const RESPONSES_OUTPUT_TYPES = new Set([
   "computer_call_output",
 ])
 
-const OPENMINDS_TOKEN_BUDGET = 260000
-const OPENMINDS_FOLD_STEP = 50000
-
 function estimateTokens(value) {
   if (typeof value === "string") {
     if (value.startsWith("data:image/")) return 2048
@@ -73,17 +73,18 @@ function estimateTokens(value) {
   return tokens
 }
 
-function openMindsCut(body, turns, turnCut, protectedItems, opts) {
+function tokenBudgetCut(body, turns, protectedItems, opts) {
   const { input, ...settings } = body
+  const { openMindsTokenBudget, openMindsFoldStep } = opts
   let remaining = estimateTokens(settings)
   const firstModel = turns[0].modelStart
   for (let index = 0; index < firstModel; index++) remaining += estimateTokens(input[index])
   for (const index of protectedItems) remaining += estimateTokens(input[index])
-  let start = turnCut ? turns[turnCut - 1].afterToolsEnd + 1 : firstModel
+  let start = firstModel
   const costs = []
-  for (let index = turnCut; index < turns.length; index++) {
+  for (const turn of turns) {
     let cost = 0
-    for (; start <= turns[index].afterToolsEnd; start++) {
+    for (; start <= turn.afterToolsEnd; start++) {
       if (!protectedItems.has(start)) cost += estimateTokens(input[start])
     }
     remaining += cost
@@ -92,21 +93,20 @@ function openMindsCut(body, turns, turnCut, protectedItems, opts) {
   for (; start < input.length; start++) {
     if (!protectedItems.has(start)) remaining += estimateTokens(input[start])
   }
-  if (turnCut) remaining += opts.maxDigestChars
-  if (remaining <= OPENMINDS_TOKEN_BUDGET) return turnCut
-  let extra = 0
+  if (remaining <= openMindsTokenBudget) return 0
+  let cut = 0
   const initial = remaining
-  if (!turnCut) remaining += opts.maxDigestChars
-  while (remaining > OPENMINDS_TOKEN_BUDGET && extra < costs.length - 1) {
-    const target = remaining - OPENMINDS_FOLD_STEP
-    while (remaining > target && extra < costs.length - 1) {
-      remaining -= costs[extra++]
+  remaining += opts.maxDigestChars
+  while (remaining > openMindsTokenBudget && cut < costs.length - 1) {
+    const target = remaining - openMindsFoldStep
+    while (remaining > target && cut < costs.length - 1) {
+      remaining -= costs[cut++]
     }
   }
-  if (remaining > OPENMINDS_TOKEN_BUDGET && opts.logCompactions && typeof console !== "undefined") {
-    console.log(`[xingchi-turn-guard] openminds: ~${Math.min(initial, remaining)} tokens after budget check, latest turn and instructions preserved`)
+  if (remaining > openMindsTokenBudget && opts.logCompactions && typeof console !== "undefined") {
+    console.log(`[xingchi-turn-guard] ~${Math.min(initial, remaining)} tokens after budget check, latest turn and instructions preserved`)
   }
-  return remaining < initial ? turnCut + extra : turnCut
+  return remaining < initial ? cut : 0
 }
 
 function clampInt(val, fallback, min, max) {
@@ -144,6 +144,13 @@ function resolveOptions(raw) {
     mode,
     maxTurns,
     keepRecentTurns,
+    turnGuardEnabled: src.turnGuardEnabled !== false,
+    openMindsEnabled: src.openMindsEnabled !== false,
+    tokenProviders: Array.isArray(src.tokenProviders)
+      ? src.tokenProviders.filter(id => typeof id === "string" && id.trim()).map(id => id.trim().toLowerCase())
+      : DEFAULT_OPTIONS.tokenProviders,
+    openMindsTokenBudget: clampInt(src.openMindsTokenBudget, DEFAULT_OPTIONS.openMindsTokenBudget, 100000, 300000),
+    openMindsFoldStep: clampInt(src.openMindsFoldStep, DEFAULT_OPTIONS.openMindsFoldStep, 10000, 80000),
     providers,
     hostPatterns,
     rotateCacheKey: src.rotateCacheKey !== false,
@@ -438,7 +445,7 @@ function buildResponsesDigest(foldedItems, meta, opts) {
   return full
 }
 
-function compactResponsesBody(body, opts, ctx) {
+function compactResponsesBody(body, opts, ctx, useTokens) {
   if (!body || !Array.isArray(body.input) || body.input.length === 0) return undefined
   const input = body.input
 
@@ -466,15 +473,12 @@ function compactResponsesBody(body, opts, ctx) {
   }
 
   const totalTurns = turns.length
-  const isOpenMinds = String(ctx.provider.id || "").trim().toLowerCase() === "openminds"
-  if (firstModelIdx < 0 || (!isOpenMinds && totalTurns <= opts.maxTurns)) return undefined
+  if (firstModelIdx < 0 || (!useTokens && totalTurns <= opts.maxTurns)) return undefined
 
-  const stride = Math.max(5, opts.maxTurns - opts.keepRecentTurns)
-  const epoch = Math.max(0, Math.ceil((totalTurns - opts.maxTurns) / stride))
-  const turnCut = Math.min(totalTurns - 1, epoch * stride)
   const protectedItems = new Set()
-  let cutTurns = turnCut
-  if (isOpenMinds) {
+  let cutTurns
+  let segment
+  if (useTokens) {
     let latestUser = -1
     for (let index = firstModelIdx; index < input.length; index++) {
       const role = input[index] && input[index].role
@@ -482,11 +486,14 @@ function compactResponsesBody(body, opts, ctx) {
       if (role === "user") latestUser = index
     }
     if (latestUser >= 0) protectedItems.add(latestUser)
-    cutTurns = openMindsCut(body, turns, turnCut, protectedItems, opts)
+    cutTurns = tokenBudgetCut(body, turns, protectedItems, opts)
+    segment = `tokens-${cutTurns}`
+  } else {
+    const stride = Math.max(5, opts.maxTurns - opts.keepRecentTurns)
+    segment = Math.ceil((totalTurns - opts.maxTurns) / stride)
+    cutTurns = Math.min(totalTurns - 1, segment * stride)
   }
   if (!cutTurns) return undefined
-  const tokenLimited = cutTurns > turnCut
-  const segment = tokenLimited ? `tokens-${cutTurns}` : epoch
   const rawCutIdx = turns[cutTurns - 1].afterToolsEnd + 1
 
   // Ensure no tool output in keptTail references a folded tool call.
@@ -745,9 +752,13 @@ export function onProvider(body, ctx) {
   if (!matchesProvider(ctx, opts)) return undefined
 
   const protocol = ctx && ctx.protocol ? ctx.protocol : ""
+  const useTokens = opts.tokenProviders.includes(String(ctx.provider.id || "").trim().toLowerCase())
+  if (useTokens ? !opts.openMindsEnabled : !opts.turnGuardEnabled) return undefined
   if (protocol === "responses" || Array.isArray(body.input)) {
-    return compactResponsesBody(body, opts, ctx)
+    if (useTokens) opts.mode = "checkpoint"
+    return compactResponsesBody(body, opts, ctx, useTokens)
   }
+  if (useTokens) return undefined
   if (protocol === "anthropic") {
     return compactAnthropicBody(body, opts, ctx)
   }

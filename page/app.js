@@ -1,9 +1,14 @@
 const DEFAULTS = {
   enabled: true,
+  turnGuardEnabled: true,
+  openMindsEnabled: true,
+  tokenProviders: ["openminds"],
   mode: "checkpoint",
   maxTurns: 85,
   keepRecentTurns: 30,
   handoffKeepTurns: 12,
+  openMindsTokenBudget: 260000,
+  openMindsFoldStep: 50000,
   providers: ["xingchiapi"],
   hostPatterns: ["xingchiapi.com"],
   rotateCacheKey: true,
@@ -19,6 +24,7 @@ const MIN_SAVE_INTERVAL_MS = 1150
 const INPUT_DEBOUNCE_MS = 650
 
 let knownProviders = []
+let tokenProviders = new Set()
 let currentMaxDigestChars = DEFAULTS.maxDigestChars
 let lastSaveAt = 0
 let saveTimer = null
@@ -171,76 +177,102 @@ function syncModeUI() {
   const maxTurns = Math.max(20, Math.min(98, parseInt(document.getElementById("max-turns").value, 10) || 85))
   const keepTurns = Math.max(4, Math.min(maxTurns - 5, parseInt(document.getElementById("keep-recent").value, 10) || 30))
   const stride = Math.max(5, maxTurns - keepTurns)
+  document.getElementById("keep-recent").max = maxTurns - 5
+  document.getElementById("handoff-keep").max = maxTurns - 5
   document.getElementById("stride-hint").textContent =
-    `步长预览：每超过 ${maxTurns} 轮时，自动将前 ${stride} 轮折叠为摘要，原样保留最近 ${keepTurns}+ 轮完整上下文（该前缀在后续 ${stride} 轮内保持固定以命中缓存）。`
+    `每次折叠 ${stride} 轮，保留至少 ${keepTurns} 轮完整上下文。`
+  const budget = tokenSetting("token-budget", DEFAULTS.openMindsTokenBudget)
+  document.getElementById("token-hint").textContent =
+    `以 OpenMinds 的 32 万上限为例，预留 ${(320000 - budget) / 10000} 万 token。`
+}
+
+function tokenSetting(id, fallback) {
+  const input = document.getElementById(id)
+  if (!input.value) return fallback
+  return Math.min(Number(input.max), Math.max(Number(input.min), Number(input.value))) * 10000
+}
+
+function selectProvider(provider, useTokens, selected, choices) {
+  const field = document.getElementById("providers-input")
+  const key = provider.id.toLowerCase()
+  let ids = parseList(field.value)
+  const active = ids.includes("*") || ids.some(id => id.toLowerCase() === key)
+  if (selected) {
+    if (ids.includes("*")) ids = choices.map(item => item.id)
+    ids = ids.filter(id => id.toLowerCase() !== key)
+  } else {
+    if (!active) ids.push(provider.id)
+    if (useTokens) tokenProviders.add(key)
+    else tokenProviders.delete(key)
+  }
+  field.value = ids.join(", ")
+  if (selected || !active) {
+    syncHostsForProviderToggle(provider, !selected, new Set(ids.map(id => id.toLowerCase())))
+  }
+  renderProviderChips()
+  const policy = useTokens ? "按 token 压缩" : "按轮数压缩"
+  scheduleSave({ immediate: true, reason: selected ? `已移除 ${provider.id}` : `${provider.id} 已设为${policy}` })
 }
 
 function renderProviderChips() {
-  const box = document.getElementById("provider-chips")
-  box.innerHTML = ""
-  if (!knownProviders.length) return
-  const active = new Set(parseList(document.getElementById("providers-input").value).map((x) => x.toLowerCase()))
-  knownProviders.forEach((p) => {
-    if (!p || !p.id) return
-    const btn = document.createElement("button")
-    btn.type = "button"
-    const pidLower = p.id.trim().toLowerCase()
-    const isSel = active.has("*") || active.has(pidLower)
-    const knownHosts = extractProviderHosts(p)
-    btn.className = isSel ? "chip selected" : "chip"
-    btn.textContent = p.name && p.name !== p.id ? `${p.name} (${p.id})` : p.id
-    btn.title = knownHosts.length
-      ? `点击立即切换生效（同时同步域名 ${knownHosts.join(", ")}）`
-      : "点击立即切换生效（按供应商 ID 匹配，无需填域名）"
-    btn.addEventListener("click", () => {
-      const currentList = parseList(document.getElementById("providers-input").value)
-      const hadWildcard = currentList.some((x) => x === "*")
-      let nextList
-      let selectedNow
-      if (hadWildcard) {
-        nextList = knownProviders
-          .map((item) => (item && typeof item.id === "string" ? item.id.trim() : ""))
-          .filter((id) => id && id.toLowerCase() !== pidLower)
-        selectedNow = false
-      } else {
-        const exists = currentList.some((x) => x.toLowerCase() === pidLower)
-        if (exists) {
-          nextList = currentList.filter((x) => x.toLowerCase() !== pidLower)
-          selectedNow = false
-        } else {
-          nextList = currentList.concat([p.id])
-          selectedNow = true
-        }
-      }
-      document.getElementById("providers-input").value = nextList.join(", ")
-      const activeAfter = new Set(nextList.map((x) => x.toLowerCase()))
-      syncHostsForProviderToggle(p, selectedNow, activeAfter)
-      renderProviderChips()
-      scheduleSave({
-        immediate: true,
-        reason: selectedNow ? `已启用 ${p.id}` : `已移除 ${p.id}`,
-      })
-    })
-    box.appendChild(btn)
-  })
+  const ids = parseList(document.getElementById("providers-input").value)
+  const active = new Set(ids.map(id => id.toLowerCase()))
+  const byId = new Map()
+  for (const provider of knownProviders) {
+    if (!provider || typeof provider.id !== "string") continue
+    const id = provider.id.trim()
+    if (id && id !== "*") byId.set(id.toLowerCase(), { ...provider, id })
+  }
+  for (const id of ids) {
+    if (id !== "*" && !byId.has(id.toLowerCase())) byId.set(id.toLowerCase(), { id })
+  }
+  const choices = Array.from(byId.values())
+  for (const useTokens of [true, false]) {
+    const box = document.getElementById(useTokens ? "token-provider-chips" : "provider-chips")
+    box.replaceChildren()
+    let count = 0
+    for (const provider of choices) {
+      const key = provider.id.toLowerCase()
+      const assigned = active.has("*") || active.has(key)
+      const selected = assigned && tokenProviders.has(key) === useTokens
+      if (selected) count++
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = selected ? "chip selected" : "chip"
+      button.setAttribute("aria-pressed", String(selected))
+      button.textContent = provider.name && provider.name !== provider.id ? `${provider.name} (${provider.id})` : provider.id
+      button.title = selected ? "取消选择" : assigned ? "从另一策略移到这里" : "加入当前策略"
+      button.addEventListener("click", () => selectProvider(provider, useTokens, selected, choices))
+      box.appendChild(button)
+    }
+    document.getElementById(useTokens ? "token-count" : "turn-count").textContent = `已选 ${count} 家`
+    if (!choices.length) box.textContent = "可在通用设置中手动添加供应商 ID。"
+  }
 }
 
 function fillForm(raw) {
   const o = { ...DEFAULTS, ...(raw && typeof raw === "object" ? raw : {}) }
   const mode = o.mode === "handoff" ? "handoff" : "checkpoint"
   document.getElementById("enabled-toggle").checked = o.enabled !== false && o.mode !== "paused"
+  document.getElementById("turn-guard-toggle").checked = o.turnGuardEnabled !== false
   const radio = document.querySelector(`input[name="mode"][value="${mode}"]`)
   if (radio) radio.checked = true
   document.getElementById("max-turns").value = o.maxTurns
   document.getElementById("keep-recent").value = o.keepRecentTurns
   document.getElementById("handoff-keep").value = o.handoffKeepTurns
+  document.getElementById("token-budget").value = o.openMindsTokenBudget / 10000
+  document.getElementById("token-step").value = o.openMindsFoldStep / 10000
   document.getElementById("rotate-cache-key").checked = o.rotateCacheKey !== false
   document.getElementById("log-compactions").checked = o.logCompactions !== false
   const parsedDigest = parseInt(String(o.maxDigestChars ?? ""), 10)
   currentMaxDigestChars = Number.isFinite(parsedDigest)
     ? Math.max(2000, Math.min(60000, parsedDigest))
     : DEFAULTS.maxDigestChars
-  document.getElementById("providers-input").value = (Array.isArray(o.providers) ? o.providers : DEFAULTS.providers).join(", ")
+  const providers = Array.isArray(o.providers) ? o.providers : DEFAULTS.providers
+  document.getElementById("providers-input").value = providers.join(", ")
+  document.getElementById("token-guard-toggle").checked = o.openMindsEnabled !== false
+  const tokenIds = Array.isArray(o.tokenProviders) ? o.tokenProviders : DEFAULTS.tokenProviders
+  tokenProviders = new Set(tokenIds.filter(id => typeof id === "string").map(id => id.trim().toLowerCase()))
   document.getElementById("hosts-input").value = (Array.isArray(o.hostPatterns) ? o.hostPatterns : DEFAULTS.hostPatterns).join(", ")
   syncModeUI()
   renderProviderChips()
@@ -262,10 +294,15 @@ function collectForm() {
   })
   return {
     enabled,
+    turnGuardEnabled: document.getElementById("turn-guard-toggle").checked,
     mode,
     maxTurns,
     keepRecentTurns,
     handoffKeepTurns,
+    openMindsEnabled: document.getElementById("token-guard-toggle").checked,
+    tokenProviders: Array.from(tokenProviders),
+    openMindsTokenBudget: tokenSetting("token-budget", DEFAULTS.openMindsTokenBudget),
+    openMindsFoldStep: tokenSetting("token-step", DEFAULTS.openMindsFoldStep),
     providers,
     hostPatterns,
     rotateCacheKey: document.getElementById("rotate-cache-key").checked,
@@ -473,27 +510,35 @@ async function init() {
     scheduleSave({ immediate: true })
   })
 
-  document.getElementById("max-turns").addEventListener("input", () => {
-    syncModeUI()
-    scheduleSave({ immediate: false })
+  document.getElementById("token-guard-toggle").addEventListener("change", () => {
+    scheduleSave({ immediate: true })
   })
-  document.getElementById("keep-recent").addEventListener("input", () => {
-    syncModeUI()
-    scheduleSave({ immediate: false })
+  document.getElementById("turn-guard-toggle").addEventListener("change", () => {
+    scheduleSave({ immediate: true })
   })
-  document.getElementById("handoff-keep").addEventListener("input", () => {
-    scheduleSave({ immediate: false })
-  })
-  document.getElementById("providers-input").addEventListener("input", () => {
-    renderProviderChips()
-    scheduleSave({ immediate: false })
-  })
-  document.getElementById("hosts-input").addEventListener("input", () => {
-    scheduleSave({ immediate: false })
-  })
-
-  ;["max-turns", "keep-recent", "handoff-keep", "providers-input", "hosts-input"].forEach((id) => {
-    document.getElementById(id).addEventListener("blur", () => {
+  const fields = ["token-budget", "token-step", "max-turns", "keep-recent", "handoff-keep", "providers-input", "hosts-input"]
+  fields.forEach((id) => {
+    const field = document.getElementById(id)
+    field.addEventListener("input", () => {
+      if (id === "providers-input") {
+        renderProviderChips()
+      } else if (field.type === "number") {
+        syncModeUI()
+      }
+      scheduleSave()
+    })
+    field.addEventListener("blur", () => {
+      if (field.type === "number") {
+        const next = collectForm()
+        field.value = {
+          "token-budget": next.openMindsTokenBudget / 10000,
+          "token-step": next.openMindsFoldStep / 10000,
+          "max-turns": next.maxTurns,
+          "keep-recent": next.keepRecentTurns,
+          "handoff-keep": next.handoffKeepTurns,
+        }[id]
+        syncModeUI()
+      }
       if (JSON.stringify(collectForm()) !== lastSavedSerialized) {
         scheduleSave({ immediate: true })
       }

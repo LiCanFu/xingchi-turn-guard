@@ -1,7 +1,7 @@
 {
   "name": "xingchi-turn-guard",
-  "version": "1.1.0",
-  "description": "Magpie gateway middleware for turn-limited relays and OpenMinds Responses requests. Compacts conversation history by turn count or estimated token usage.",
+  "version": "1.2.0",
+  "description": "Magpie gateway middleware with per-provider history compaction by turn count or estimated token usage.",
   "type": "module",
   "files": [
     "turn-guard.middleware.js",
@@ -46,10 +46,15 @@
     ],
     "options": {
       "enabled": true,
+      "turnGuardEnabled": true,
+      "openMindsEnabled": true,
       "mode": "checkpoint",
       "maxTurns": 85,
       "keepRecentTurns": 30,
       "handoffKeepTurns": 12,
+      "openMindsTokenBudget": 260000,
+      "openMindsFoldStep": 50000,
+      "tokenProviders": ["openminds"],
       "providers": [
         "xingchiapi"
       ],

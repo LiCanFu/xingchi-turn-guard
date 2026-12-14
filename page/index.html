@@ -15,51 +15,86 @@
         <div class="title-row">
           <h1>百轮守护</h1>
           <span id="status-pill" class="pill pill-on">已启用</span>
+          <span id="autosave-badge" class="autosave-badge" aria-live="polite">更改自动保存</span>
         </div>
         <p class="subtitle">
-          在网关层无感监测星驰等中转站的模型回复轮数，快到 100 轮上限前自动压缩历史摘要或交接新窗口，不断任务、不弹授权框、零侵入客户端。
+          点击供应商切换到对应策略，再点一次取消选择。每个供应商只使用一种策略。
         </p>
       </div>
       <label class="switch-wrap">
         <input type="checkbox" id="enabled-toggle" checked>
-        <span class="switch-label">启用守护</span>
+        <span class="switch-label">总开关</span>
       </label>
     </header>
 
-    <section class="card">
-      <h2>工作策略</h2>
+    <section class="card token-policy">
+      <div class="card-head">
+        <h2>按 token 压缩 <span class="selection-count" id="token-count"></span></h2>
+        <label class="check-item">
+          <input type="checkbox" id="token-guard-toggle" checked>
+          <span>启用 token 守护</span>
+        </label>
+      </div>
+      <p class="policy-desc">适合 OpenMinds 等限制上下文大小的供应商。仅处理 Responses 请求。</p>
+      <div id="token-provider-chips" class="chips" role="group" aria-label="按 token 压缩的供应商"></div>
+      <div class="field-grid">
+        <div class="field">
+          <label for="token-budget">预计上下文超过</label>
+          <div class="input-row">
+            <input type="number" id="token-budget" min="10" max="30" step="1" value="26">
+            <span class="unit">万 token</span>
+          </div>
+          <p class="hint" id="token-hint"></p>
+        </div>
+        <div class="field">
+          <label for="token-step">每批折叠历史</label>
+          <div class="input-row">
+            <input type="number" id="token-step" min="1" max="8" step="1" value="5">
+            <span class="unit">万 token</span>
+          </div>
+          <p class="hint">按完整轮次生成摘要，超出阈值时继续折叠，保留最近一轮。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card turn-policy">
+      <div class="card-head">
+        <h2>按轮数压缩 <span class="selection-count" id="turn-count"></span></h2>
+        <label class="check-item">
+          <input type="checkbox" id="turn-guard-toggle" checked>
+          <span>启用轮数守护</span>
+        </label>
+      </div>
+      <p class="policy-desc">适用于有回复轮数限制的供应商。星驰上限为 100 轮。</p>
+      <div id="provider-chips" class="chips" role="group" aria-label="按轮数压缩的供应商"></div>
       <div class="mode-grid" id="mode-grid">
         <label class="mode-card" data-mode="checkpoint">
           <input type="radio" name="mode" value="checkpoint" checked>
-          <div class="mode-title">锚点摘要压缩续跑（推荐）</div>
+          <div class="mode-title">锚点摘要（推荐）</div>
           <div class="mode-desc">
-            保留完整系统指令、初始目标、全部用户中途要求、计划状态、已改文件清单与最近完整工具链，把早期轮次折叠为结构化摘要；分段锚点固定，最大化命中上游缓存。
+            将早期轮次整理为摘要，保留较多近期上下文。
           </div>
         </label>
         <label class="mode-card" data-mode="handoff">
           <input type="radio" name="mode" value="handoff">
           <div class="mode-title">轻量新会话交接</div>
           <div class="mode-desc">
-            接近上限时自动生成精简任务交接单、轮换上游会话缓存键，并仅保留最近少量活跃工具轮次，等效无感开启新会话窗口继续执行当前任务。
+            生成任务交接单，只保留少量最近的完整轮次。
           </div>
         </label>
       </div>
-    </section>
-
-    <section class="card">
-      <h2>轮数阈值设置</h2>
       <div class="field-grid">
         <div class="field">
-          <label for="max-turns">触发轮数上限（上游限制为 100 轮）</label>
+          <label for="max-turns">模型回复超过</label>
           <div class="input-row">
             <input type="number" id="max-turns" min="20" max="98" step="1" value="85">
             <span class="unit">轮</span>
           </div>
-          <p class="hint">建议设为 80–90 轮，在触碰 100 轮报错前提前无感处理。</p>
+          <p class="hint">星驰建议设为 80–90 轮。</p>
         </div>
 
         <div class="field" id="keep-checkpoint-wrap">
-          <label for="keep-recent">压缩后保留最近完整轮数（摘要模式）</label>
+          <label for="keep-recent">摘要后保留最近</label>
           <div class="input-row">
             <input type="number" id="keep-recent" min="4" max="80" step="1" value="30">
             <span class="unit">轮</span>
@@ -68,7 +103,7 @@
         </div>
 
         <div class="field" id="keep-handoff-wrap" hidden>
-          <label for="handoff-keep">交接时保留最近活跃轮数（交接模式）</label>
+          <label for="handoff-keep">交接后保留最近</label>
           <div class="input-row">
             <input type="number" id="handoff-keep" min="4" max="50" step="1" value="12">
             <span class="unit">轮</span>
@@ -77,37 +112,31 @@
         </div>
       </div>
 
-      <div class="toggles-row">
-        <label class="check-item">
-          <input type="checkbox" id="rotate-cache-key" checked>
-          <span>跨段轮换 <code>prompt_cache_key</code>（重置上游会话缓存桶且保证同段内命中缓存）</span>
-        </label>
-        <label class="check-item">
-          <input type="checkbox" id="log-compactions" checked>
-          <span>在 <code>magpie log</code> 记录压缩/交接摘要日志（不含密钥与正文隐私）</span>
-        </label>
-      </div>
     </section>
 
     <section class="card">
-      <div class="card-head">
-        <h2>生效供应商范围</h2>
-        <span id="autosave-badge" class="autosave-badge">更改自动保存</span>
-      </div>
-      <p class="hint">点击下方供应商标签即可自动保存并生效。满足「供应商 ID」或「域名关键字」任一项即触发守护，其他供应商 100% 原样直通。</p>
-      <p class="hint">选中 OpenMinds（ID 为 <code>openminds</code>）后，Codex 的 Responses 请求估算超过 26 万 token 时会提前压缩。即使未到轮数阈值，也可能只保留较少的完整轮次。</p>
-      <div id="provider-chips" class="chips"></div>
+      <h2>通用设置</h2>
       <div class="field-grid compact-top">
         <div class="field">
-          <label for="providers-input">供应商 ID（逗号分隔，填 <code>*</code> 对全部生效）</label>
+          <label for="providers-input">生效供应商 ID（逗号分隔，<code>*</code> 选中全部）</label>
           <input type="text" id="providers-input" value="xingchiapi" placeholder="xingchiapi">
-          <p class="hint">已勾选或填写供应商 ID 时即可直接生效，无需重复填写对应域名。</p>
+          <p class="hint">手填 ID 后可在上方切换策略。默认 OpenMinds 按 token，其他供应商按轮数。</p>
         </div>
         <div class="field">
-          <label for="hosts-input">自动匹配域名关键字（选填，逗号分隔，可留空）</label>
+          <label for="hosts-input">域名关键字（选填，逗号分隔）</label>
           <input type="text" id="hosts-input" value="xingchiapi.com" placeholder="可留空；例如 xingchiapi.com">
-          <p class="hint">仅用于按域名兜底匹配（如改名或同域多配置）。受 Magpie 沙箱隔离限制，插件页仅可读取供应商 ID 与名称、无法读取上游地址，因此不填域名也不会影响已选供应商 ID 生效。</p>
+          <p class="hint">填 ID 后可留空。取消选择后，匹配这里的域名仍会触发守护。</p>
         </div>
+      </div>
+      <div class="toggles-row">
+        <label class="check-item">
+          <input type="checkbox" id="rotate-cache-key" checked>
+          <span>压缩后轮换缓存键 <code>prompt_cache_key</code></span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" id="log-compactions" checked>
+          <span>在 <code>magpie log</code> 记录压缩轮数，不记录对话正文</span>
+        </label>
       </div>
     </section>
 

@@ -122,18 +122,10 @@ case "$cmd" in
     python3 - "$MAGPIE_BIN" "$PLUGIN_NAME" "$target_mode" "$max_t" "$keep_t" <<'PY'
 import json, subprocess, sys
 magpie_bin, name, mode, max_t, keep_t = sys.argv[1:6]
-opts = {
-    "enabled": True,
-    "mode": mode,
-    "maxTurns": int(max_t),
-    "keepRecentTurns": int(keep_t) if (keep_t and mode == "checkpoint") else 30,
-    "handoffKeepTurns": int(keep_t) if (keep_t and mode == "handoff") else 12,
-    "providers": ["xingchiapi"],
-    "hostPatterns": ["xingchiapi.com"],
-    "rotateCacheKey": True,
-    "maxDigestChars": 18000,
-    "logCompactions": True,
-}
+opts = json.loads(subprocess.check_output([magpie_bin, "plugin", "options", name], text=True)) or {}
+opts.update(mode=mode, maxTurns=int(max_t))
+if keep_t:
+    opts["keepRecentTurns" if mode == "checkpoint" else "handoffKeepTurns"] = int(keep_t)
 subprocess.run([magpie_bin, "plugin", "options", name, json.dumps(opts, ensure_ascii=False)], check=True)
 PY
     ;;
